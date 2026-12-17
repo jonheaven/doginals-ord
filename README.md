@@ -1,182 +1,238 @@
 # Doginals parent/child, the ord way
 
-**A child inscription names its parent, and its reveal spends the parent. That spend is the proof.**
+**A child inscription names its parent, and the child's reveal spends the parent. That spend is the
+proof.**
 
-This page defines how a Doginal declares a parent, how an indexer decides the parent is real, and
-how a wallet builds the transactions. It follows modern [ord](https://github.com/ordinals/ord)
-(`src/inscriptions/tag.rs`) and leaves Dogecoin's numbering alone: no inscription number, id,
-content type or body changes, and nothing needs an activation height.
+This spec defines how a Doginal names a parent, how an indexer decides the parent is real, and how
+a wallet builds it. It follows modern [ord](https://github.com/ordinals/ord)
+(`src/inscriptions/tag.rs`) and leaves ord-dogecoin's numbering alone: no inscription id, number,
+content type or body changes.
 
 | | |
 | ---: | --- |
-| **Status** | Live on mainnet. First parent/child pair: parent block 6,502,039, child block 6,502,665 ([below](#mainnet-example)) |
-| **Indexers** | dogex · [thedoginalsexplorer.com](https://thedoginalsexplorer.com) ([indexers PR #1](https://github.com/thedoginalsexplorer/indexers/pull/1)) |
-| **Activation height** | None (see [Why no activation height](#why-no-activation-height)) |
+| **Status** | Live on mainnet. First child: block 6,502,665 ([example](#mainnet-example)) |
+| **Activation height** | None. **First use: block 6,502,665**, checked against all of Doginals history ([§5](#5-why-there-is-no-activation-height)) |
+| **Indexers** | dogex · [thedoginalsexplorer.com](https://thedoginalsexplorer.com) ([indexers PR #1](https://github.com/thedoginalsexplorer/indexers/pull/1)) · [support table](#6-indexer-support) |
+| **Vectors** | [vectors/](vectors/), checked by `python3 reference/doginals_ord.py` (no dependencies) |
 | **License** | [CC0 1.0](LICENSE) (public domain) |
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 ## The rule in one paragraph
 
-After the last body chunk of a Doginal, the envelope may carry ord's parent field: the 1-byte tag
-`3` followed by the parent's inscription id. A parent counts **only if the child's reveal
-transaction spends an output that holds the parent inscription**. A parent the envelope names but
-the reveal does not spend is an *unproven* claim: indexers may show it as one, but it never makes a
-child link. Holding the parent is the only way to give it children, so nobody needs an allowlist, a
-registry or a server.
+After the last body chunk, a Doginals envelope may carry ord's parent field: tag `3` and the
+parent's inscription id. A parent counts **only if the transaction that reveals the child spends an
+output holding the parent inscription**. A named parent that is not spent is an *unproven* claim. It
+never creates a child link or any kind of membership. Only the holder of a parent can give it
+children, so no allowlist, registry or server is involved.
 
-## 1. The parent field
+## Terms
 
-### 1.1 Where it goes
+- **Reveal transaction**: the transaction whose input 0 completes the child's envelope. For a
+  one-transaction Doginal it is the only one. For a multi-transaction Doginal it is the last one,
+  the transaction ord-dogecoin creates the inscription in.
+- **Inscription id field**: ord's byte form of an id ([§1.3](#13-inscription-id-field)).
+- **Holds**: an output holds an inscription when ord-dogecoin's koinu tracking puts the inscription
+  in that output.
 
-A classic Doginals envelope is a run of pushes in **input 0's scriptSig**:
+## 1. Reading the fields
+
+### 1.1 Where they are
+
+A classic Doginals envelope is a run of pushes in input 0's scriptSig. After the body come any
+fields, then the signature and the redeem script:
 
 ```
-"ord"  <piece count>  <content type>  <countdown> <chunk>  …  0 <last chunk>   [ tag value ]…   <redeem script…>
+"ord" <pieces> <content type> <countdown> <chunk> … 0 <last chunk>   03 <parent> 03 <parent> 07 <metaprotocol> …   <sig> <redeem script>
+                                                                     └─────────── fields ───────────┘
 ```
 
-Fields go **after the last chunk**, as `(1-byte tag, value)` pairs:
+Fields MUST come after the last chunk, in the scriptSig of the reveal transaction. Put before the
+body, ord-dogecoin reads the tag as the next countdown and the inscription is never created.
 
-```
-… 0 <last chunk>  03 <parent id>  03 <second parent id>  07 <metaprotocol> …
-```
+### 1.2 Parsing (normative)
 
-Put them before the body and the inscription is lost: ord-dogecoin (wonky) reads a tag in that spot
-as the next countdown number, so the envelope never parses. After the body, ord-dogecoin (and
-wonky-dogeord) parse the pairs but use only the delegate (tag 11): `Tag::Parent` is declared and
-unused. So they cannot add, remove or renumber anything.
+Decode the scriptSig into pushes as ord-dogecoin does: `OP_0` is an empty push, and `OP_1` to
+`OP_16` are the 1-byte values `01` to `10`. So the tag may be written as `OP_3` or as a 1-byte push
+of `03`. Both are tag 3.
 
-The same trailing pairs carry ord's other fields. Readers SHOULD handle them all the same way:
+Starting at the first push after the last chunk, read pairs `(key, value)`:
+
+1. If fewer than two pushes are left, stop.
+2. If `key` is not exactly 1 byte long, stop.
+3. Otherwise record `(key, value)` and move on two pushes.
+
+The signature and redeem script are read as pushes too. Neither is 1 byte, so reading stops at the
+signature in a well-formed envelope. A lone key just before the signature pairs with the signature:
+the result is a 71 to 73 byte value, which is never a valid id (§1.3), so it can never make a
+parent.
 
 | Tag | Field | Rule |
 | ---: | --- | --- |
-| 3 | parent | may repeat; one id per push |
-| 5 | metadata (CBOR) | chunked: join every push in order |
+| 3 | parent | MAY repeat. Each value is decoded as an id field; values that do not decode are dropped |
+| 5 | metadata (CBOR) | join every value in order |
 | 7 | metaprotocol | first one wins |
 | 9 | content encoding | first one wins |
-| 11 | delegate | first valid one wins |
-| 17 | properties (CBOR, galleries) | chunked: join every push in order |
+| 11 | delegate | first valid id wins |
+| 17 | properties (CBOR, galleries) | join every value in order |
 | 19 | property encoding | first one wins |
 
-Readers skip unknown tags and stop at the first push that is not exactly 1 byte where a tag is
-expected.
+Readers MUST skip unknown tags. This is how ord-dogecoin and wonky-dogeord read the same pairs (they
+keep only tag 11), so reading parents never changes which inscriptions exist.
 
-### 1.2 Encoding an inscription id
+### 1.3 Inscription id field
 
-ord's field form: the txid's 32 bytes in **internal byte order** (the displayed hex, reversed),
-then the index as little-endian bytes with trailing zero bytes trimmed.
+ord's form: the txid's 32 bytes in **internal byte order** (the displayed hex reversed), then the
+index as little-endian bytes with trailing zero bytes trimmed.
 
-- `…i0` is 32 bytes (the index is dropped entirely).
-- `…i1` is 33 bytes, ending `01`.
-- A value shorter than 32 or longer than 36 bytes is invalid. With 1 to 3 index bytes, a last byte
-  of `00` is invalid (it was not trimmed).
+- `…i0` is exactly 32 bytes.
+- A value shorter than 32 or longer than 36 bytes is invalid.
+- With 1 to 3 index bytes, a last byte of `00` is invalid (not trimmed). A full 4-byte index is
+  read as is.
 
-Vectors: [vectors/parent_field.json](vectors/parent_field.json). Check them with
-`python3 reference/parent_field.py vectors/parent_field.json` (no dependencies).
+## 2. Proving a parent (normative)
 
-## 2. Proving a parent
+For each new inscription, an indexer:
 
-For every new inscription, an indexer:
+1. Takes the decoded tag 3 ids, in order (§1.2).
+2. Collects every inscription held by **any input** of the reveal transaction, at any offset.
+3. Marks a named id **proven** if it is in that set, is not the child itself, and was not already
+   proven earlier in the list.
+4. Records every other named id as **unproven**.
 
-1. Reads the parent ids from tag `3`, in order.
-2. Collects the inscriptions held by **all inputs** of the reveal transaction (by ord-dogecoin's
-   sat flow, the same tracking that decides ownership).
-3. Keeps a named parent as **proven** only if it is in that set. Ignores the inscription itself as
-   its own parent, and counts a repeated parent once.
-4. Stores the other named parents as `unproven_parents`. They give no child link and no collection
-   membership.
+Then:
 
-A proven parent gets the child in its children list. `/r/children/{id}` and `/r/parents/{id}` work
-as in ord.
+- A proven parent lists the child among its children, ordered by inscription number. A child lists
+  its proven parents in tag order.
+- The proof uses only the reveal's inputs. Where the parent goes afterwards does not matter.
+- Provenance is permanent. Later moves, sales or burns of either side change nothing.
+- A reorg that removes the reveal removes the links with it.
+- A child can be a parent. There is no depth limit.
+- An unproven parent MUST NOT be treated as a link, collection membership or authorization of any
+  kind.
 
 ## 3. Building it (wallets)
 
-ord-dogecoin always inscribes on the **first koinu of input 0**, so input 0 is the child's P2SH
-envelope and the parent has to come in after it. The layout we use:
+### 3.1 Layout
+
+ord-dogecoin inscribes on the first koinu of input 0, so input 0 is the child's envelope and parents
+come after it:
 
 ```
 commit:  inputs  [funding…]
-         outputs [0] P2SH lock, 0.001 Ð (the child's postage)
-                 [1] fee coin F, ≥ 0.01 Ð (pays the reveal's whole fee)
+         outputs [0] P2SH lock, 0.001 Ð     the child's postage
+                 [1] fee coin F, ≥ 0.01 Ð   pays the reveal's whole fee
                  [2] change
 
-reveal:  inputs  [0] commit:0       the envelope (scriptSig), 0.001 Ð
-                 [1] parent coin    the parent inscription
-                 [2] commit:1       fee coin F
-         outputs [0] child          0.001 Ð to the inscriber
-                 [1] parent back    the parent coin's exact value, to the inscriber
+reveal:  inputs  [0] commit:0               the envelope, 0.001 Ð
+                 [1…k] parent coins          one per parent
+                 [k+1] commit:1              the fee coin F
+         outputs [0] child, 0.001 Ð         to the inscriber
+                 [1…k] each parent back     the coin's exact value, to the inscriber
 ```
 
-With ord's first-in, first-out koinu flow, input 0's koinu land in output 0 (the child), and the
-parent coin's koinu land in output 1, at offset 0. The fee coin goes last, so the miner's fee comes
-out of it and a parent can never be paid to the miner. Several parents follow input 1 in order, and
-each one returns on its own output. Every parent coin must be spendable by the inscriber's key.
+By first-in, first-out koinu flow, the child lands on output 0 and each parent at offset 0 of its
+own output. The fee coin comes last, so the miner's fee comes from it.
 
-Before signing, check that each parent's first koinu lands at offset 0 of its own output: the sum
-of the input values before it must equal the sum of the output values before its output.
+Wallets:
 
-### 3.1 Fees (or Core will refuse it)
+- MUST NOT put a parent on input 0's first koinu. ord-dogecoin then makes no new inscription at all.
+- MUST NOT let a parent's koinu go to the fee. The parent would end up in the coinbase.
+- SHOULD check, before signing, that each parent lands at offset 0 of its own output. The input
+  values before it must sum to the output values before its output.
+- For a multi-transaction Doginal, MUST put the parent coins in the last transaction, the one that
+  completes the envelope.
 
-Dogecoin Core charges more than a fee rate. For **each** transaction:
+### 3.2 Size
+
+Each parent adds 35 bytes to the scriptSig: the tag push (1 byte) and a 33-byte push of the id. Each
+pair is also two more pushes for the redeem script to drop. Keep each push at or under 520 bytes and
+the whole scriptSig at or under 1,650 bytes (Dogecoin Core's standard limit), or nodes will not
+relay it.
+
+### 3.3 Fees (Dogecoin Core's rule)
+
+For **each** transaction:
 
 ```
-required fee = ceil(bytes × 0.01 Ð/kB)
-             + 0.01 Ð × (spendable outputs under 0.01 Ð)
+required fee = ceil(bytes × 0.01 Ð/kB)  +  0.01 Ð × (spendable outputs under 0.01 Ð)
 ```
 
-Never make an output under 0.001 Ð: it is non-standard and never relays.
+Never create an output under 0.001 Ð. It is non-standard and never relays.
 
-- **Commit:** the 0.001 Ð P2SH output is under 0.01 Ð, so the commit owes **+0.01 Ð** on top of
-  its size fee. The fee coin is at least 0.01 Ð, so it adds nothing.
-- **Reveal:** the 0.001 Ð child and a 0.001 Ð parent are both under 0.01 Ð, so the reveal owes
-  **+0.02 Ð** (+0.01 Ð per extra small parent) on top of its size fee. All of it comes from the fee
-  coin F, so size F for it.
+- **Commit.** The 0.001 Ð P2SH output owes **+0.01 Ð**. The fee coin is at least 0.01 Ð, so it adds
+  nothing.
+- **Reveal.** The 0.001 Ð child plus a 0.001 Ð parent owe **+0.02 Ð**, and each further small
+  parent owes another 0.01 Ð. All of it comes out of F.
 
-Smallest case, one 0.001 Ð parent: a ~257-byte commit needs at least 0.00257 + 0.01 = **0.01257 Ð**,
-and a reveal of B bytes needs `ceil(B × 0.01 Ð/kB) + 0.02 Ð`. The first try of the mainnet example
-missed the commit's +0.01 Ð and every Core node refused it.
+Smallest case: a ~257-byte commit needs at least **0.01257 Ð**. A reveal of B bytes with one
+0.001 Ð parent needs `ceil(B × 0.01 Ð/kB) + 0.02 Ð`. The mainnet example's first attempt missed the
+commit's +0.01 Ð, and every Core node refused it.
 
-## 4. Why no activation height
+## 4. Security
 
-Nothing here changes what ord-dogecoin already decides. The fields sit where ord-dogecoin never
-reads, so every inscription keeps its id and number, and an indexer that ignores this spec stays in
-agreement with one that implements it about everything else. Provenance is extra information next
-to the existing index.
+- **A parent cannot be faked.** A proof needs the parent's coin spent in the reveal, and spending it
+  needs its owner's signature. Naming someone else's inscription gives only an unproven claim.
+- **Malleability (inherited from classic Doginals).** The redeem script `<pubkey> OP_CHECKSIGVERIFY
+  OP_DROP×n OP_1` fixes how many pushes there are, not what they contain. Signatures do not cover
+  the scriptSig either. Before confirmation, a relayer or miner could therefore change any push,
+  including the body, and that changes the txid and with it the inscription id. For parents, the
+  worst case is that a relayer garbles a tag so the child gets no link. A relayer cannot add a
+  proven parent: the inputs are fixed by signature, and proof needs a spend. This is not new to
+  parents, since bodies have always been exposed the same way.
+- **No funds at risk.** Parents go back to the inscriber in the same transaction. The only loss case
+  is a wallet sending a parent to the fee, which §3.1 forbids.
 
-So there is no fork and no flag day. Any Doginal, at any height, that names a parent and spends it
-has that parent.
+## 5. Why there is no activation height
 
-### 4.1 Do indexers need to replay history?
+An activation height is for a rule that changes what already happened, for example numbering. This
+rule changes nothing that ord-dogecoin decides:
 
-Not from block 0. Doginals start at block 4,600,000 (ord-dogecoin's first inscription height), so
-nothing earlier can matter.
+1. **No renumbering.** The fields sit where ord-dogecoin and wonky-dogeord already parse and ignore
+   them (§1.2), so every id and number stays the same. Indexers that support parents and those that
+   don't still agree on everything else.
+2. **The proof is the same at any height.** A spend of the parent is as hard to fake in 2023 as
+   today. A cutoff would only discard real proofs, and it would make Doginals differ from ord, which
+   applies parents at every height.
+3. **No one picks a winner.** A height set by the authors right after their own first child would
+   make "first" something they declared. With no height, "first" is a fact anyone can check.
 
-- **Going forward:** an indexer that adds this reads it from the next block on. Nothing else to do.
-- **History:** a child made before an indexer added support is only found by reading the old
-  reveals again. A full replay is not needed: read only the transaction that completes each
-  inscription (the tags follow the last chunk) and check its inputs for the named parents.
-  thedoginalsexplorer's indexer does exactly that as a one-off background pass (`ord_fields.rs`).
-- In practice, older Doginals wallets never wrote tag 3, so a history pass is expected to find
-  little or nothing. It is there for completeness.
+### 5.1 First use, checked
 
-## 5. Out of scope
+thedoginalsexplorer.com's indexer re-read the completing script of **every Doginal from block
+4,600,000** (ord-dogecoin's first inscription height) to 6,501,495. It proved each named parent
+against the node, and it has indexed live since. Its public API, `GET /v1/provenance?tab=children`,
+reports `backfill.done: true` and **exactly one child in all of history**: `be2ad828…i0`, at block
+6,502,665. The same scan found 540 inscriptions using ord metadata and 5 using a metaprotocol, so
+trailing fields were in use; tag 3 with a spend was not.
 
-These parts of modern ord do not fit ord-dogecoin's numbering, so they are not part of this spec:
-the pointer (tag 2), several inscriptions in one reveal (`i1`, `i2`, …), cursed inscriptions, and
-anything that needs witness or taproot data.
+So an indexer MAY start parent indexing at block **6,502,665** and get the same links as one that
+read all of history. This is a statement of fact about the chain, not a rule. It is checked by one
+independent indexer, and you can reproduce it with any indexer that implements §1 and §2. If a
+history pass ever finds an earlier child, that child is valid, and this height moves back.
 
-## Indexer support
+### 5.2 Indexers adding this later
+
+- **Going forward:** read the fields from the next block. That is all.
+- **History:** no full replay is needed, and never from block 0. For each inscription, read only the
+  completing script's fields, and check the reveal's inputs for the named parents. Or rely on §5.1
+  and start at 6,502,665.
+
+## 6. Indexer support
 
 | Indexer | Numbers | Parent/child links |
 | --- | --- | --- |
-| wonky-dogeord / ord-dogecoin (and sites built on them) | unchanged | not read: the inscription is valid and numbered, the parent link is not shown |
-| dogex | unchanged | yes, from 2026-12-11 |
-| thedoginalsexplorer.com | unchanged | yes, with a history pass |
+| ord-dogecoin, wonky-dogeord (and sites built on them) | unchanged | not read (`Tag::Parent` is declared but unused). Adding it means taking tag 3 from the same field map that already gives tag 11, then applying §2 |
+| thedoginalsexplorer.com | unchanged | yes, with a full history pass (§5.1) |
+| dogex | unchanged | yes for one-transaction Doginals. Multi-transaction Doginals get only their delegate so far; parents on those are a known gap |
 
-Adding it to a wonky-based indexer means reading tag 3 where it already reads tag 11, then applying
-§2 when the reveal is indexed.
+## 7. Out of scope
+
+These parts of modern ord don't fit ord-dogecoin's numbering, so this spec leaves them out: the
+pointer (tag 2), several inscriptions in one reveal (`i1`, `i2`, …), cursed inscriptions, and
+anything that needs witness or taproot data.
 
 ## Mainnet example
-
-Three text inscriptions, all owned by the same wallet:
 
 | | Inscription | Block |
 | --- | --- | ---: |
@@ -184,10 +240,11 @@ Three text inscriptions, all owned by the same wallet:
 | Child | [`be2ad828…220559i0`](https://thedoginalsexplorer.com/inscription/be2ad828685d5d43b47674513f02636226f5bb3be76f03cce77bea4857220559i0) (#180,337,492) | 6,502,665 |
 | Gallery | [`d5bdf227…7096eei0`](https://thedoginalsexplorer.com/inscription/d5bdf22754558ec29d96f3d4a5b2a6475f66a3d3704400f2dfc078fa617096eei0) (#180,337,535), names both (tag 17) | 6,502,675 |
 
-The child's reveal (`be2ad828…`) spends the parent, and the parent now sits at
-`be2ad828…220559:1:0`: handed back at offset 0 of output 1, exactly as in §3. The child's tag 3
-value is `65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b132`.
+The child's reveal `be2ad828…` spends the parent. The parent now sits at
+`be2ad828…220559:1:0`, back at offset 0 of output 1 as in §3.1. The child's tag 3 value is
+`65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b132`.
 
 ## Author
 
-Jon Heaven: GitHub [@jonheaven](https://github.com/jonheaven) · X [@jontype](https://x.com/jontype)
+Jon Heaven: GitHub [@jonheaven](https://github.com/jonheaven) · X [@jontype](https://x.com/jontype).
+Review and issues welcome. If you implement this, open a PR to add your indexer to §6.
