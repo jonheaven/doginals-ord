@@ -40,8 +40,9 @@ Fields go **after the last chunk**, as `(1-byte tag, value)` pairs:
 ```
 
 Put them before the body and the inscription is lost: ord-dogecoin (wonky) reads a tag in that spot
-as the next countdown number, so the envelope never parses. After the body, ord-dogecoin skips the
-pairs, so they cannot add, remove or renumber anything.
+as the next countdown number, so the envelope never parses. After the body, ord-dogecoin (and
+wonky-dogeord) parse the pairs but use only the delegate (tag 11): `Tag::Parent` is declared and
+unused. So they cannot add, remove or renumber anything.
 
 The same trailing pairs carry ord's other fields. Readers SHOULD handle them all the same way:
 
@@ -161,6 +162,17 @@ nothing earlier can matter.
 These parts of modern ord do not fit ord-dogecoin's numbering, so they are not part of this spec:
 the pointer (tag 2), several inscriptions in one reveal (`i1`, `i2`, …), cursed inscriptions, and
 anything that needs witness or taproot data.
+
+## Indexer support
+
+| Indexer | Numbers | Parent/child links |
+| --- | --- | --- |
+| wonky-dogeord / ord-dogecoin (and sites built on them) | unchanged | not read: the inscription is valid and numbered, the parent link is not shown |
+| dogex | unchanged | yes, from 2026-12-11 |
+| thedoginalsexplorer.com | unchanged | yes, with a history pass |
+
+Adding it to a wonky-based indexer means reading tag 3 where it already reads tag 11, then applying
+§2 when the reveal is indexed.
 
 ## Mainnet example
 
