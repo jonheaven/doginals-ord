@@ -1,0 +1,16 @@
+{
+  "description": "ord field form of an inscription id (tag 3 parent, tag 11 delegate): txid in internal byte order, then the index little-endian with trailing zero bytes trimmed.",
+  "encode": [
+    {"id": "32b14869bf1bd8fd8d7b90669fff93f9ad2e8345203610a9c873c5a829acdc65i0", "hex": "65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b132"},
+    {"id": "32b14869bf1bd8fd8d7b90669fff93f9ad2e8345203610a9c873c5a829acdc65i1", "hex": "65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b13201"},
+    {"id": "32b14869bf1bd8fd8d7b90669fff93f9ad2e8345203610a9c873c5a829acdc65i256", "hex": "65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b1320001"}
+  ],
+  "decode_invalid": [
+    {"hex": "65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b1", "why": "31 bytes: too short"},
+    {"hex": "65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b13200", "why": "index byte 00 was not trimmed"},
+    {"hex": "65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b1320000000000", "why": "37 bytes: too long"}
+  ],
+  "decode_valid": [
+    {"hex": "65dcac29a8c573c8a910362045832eadf993ff9f66907b8dfdd81bbf6948b13200000000", "id": "32b14869bf1bd8fd8d7b90669fff93f9ad2e8345203610a9c873c5a829acdc65i0", "why": "a full 4-byte index is read as-is"}
+  ]
+}
