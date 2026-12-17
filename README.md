@@ -30,7 +30,8 @@ children, so no allowlist, registry or server is involved.
 
 - **Reveal transaction**: the transaction whose input 0 completes the child's envelope. For a
   one-transaction Doginal it is the only one. For a multi-transaction Doginal it is the last one,
-  the transaction ord-dogecoin creates the inscription in.
+  the transaction ord-dogecoin creates the inscription in. (Its id is still `<first piece's
+  txid>i0`, as ord-dogecoin numbers it.)
 - **Inscription id field**: ord's byte form of an id ([§1.3](#13-inscription-id-field)).
 - **Holds**: an output holds an inscription when ord-dogecoin's koinu tracking puts the inscription
   in that output.
@@ -224,7 +225,7 @@ history pass ever finds an earlier child, that child is valid, and this height m
 | --- | --- | --- |
 | ord-dogecoin, wonky-dogeord (and sites built on them) | unchanged | not read (`Tag::Parent` is declared but unused). Adding it means taking tag 3 from the same field map that already gives tag 11, then applying §2 |
 | thedoginalsexplorer.com | unchanged | yes, with a full history pass (§5.1) |
-| dogex | unchanged | yes for one-transaction Doginals. Multi-transaction Doginals get only their delegate so far; parents on those are a known gap |
+| dogex | unchanged | yes, one- and multi-transaction Doginals, in both its numbering modes (multi-transaction under legacy numbering from dogex `2664de9`) |
 
 ## 7. Out of scope
 
