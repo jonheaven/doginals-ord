@@ -11,7 +11,7 @@ content type or body changes.
 | | |
 | ---: | --- |
 | **Status** | Live on mainnet. First child: block 6,502,665 ([example](#mainnet-example)) |
-| **Activation height** | None. **First use: block 6,502,665**, checked against all of Doginals history ([§5](#5-why-there-is-no-activation-height)) |
+| **Activation height** | **6,500,000** (mainnet). No proven child exists before it, checked against all of Doginals history ([§5](#5-activation-height-6500000)) |
 | **Indexers** | dogex · [thedoginalsexplorer.com](https://thedoginalsexplorer.com) ([indexers PR #1](https://github.com/thedoginalsexplorer/indexers/pull/1)) · [support table](#6-indexer-support) |
 | **Vectors** | [vectors/](vectors/), checked by `python3 reference/doginals_ord.py` (no dependencies) |
 | **License** | [CC0 1.0](LICENSE) (public domain) |
@@ -184,40 +184,39 @@ commit's +0.01 Ð, and every Core node refused it.
 - **No funds at risk.** Parents go back to the inscriber in the same transaction. The only loss case
   is a wallet sending a parent to the fee, which §3.1 forbids.
 
-## 5. Why there is no activation height
+## 5. Activation height: 6,500,000
 
-An activation height is for a rule that changes what already happened, for example numbering. This
-rule changes nothing that ord-dogecoin decides:
+**On mainnet, a reveal transaction mined below block 6,500,000 proves no parent.** Its tag 3 names
+are unproven claims at most, and an indexer MAY skip reading them. From block 6,500,000 on, §2
+applies. Testnet and regtest apply §2 from genesis.
 
-1. **No renumbering.** The fields sit where ord-dogecoin and wonky-dogeord already parse and ignore
-   them (§1.2), so every id and number stays the same. Indexers that support parents and those that
-   don't still agree on everything else.
-2. **The proof is the same at any height.** A spend of the parent is as hard to fake in 2023 as
-   today. A cutoff would only discard real proofs, and it would make Doginals differ from ord, which
-   applies parents at every height.
-3. **No one picks a winner.** A height set by the authors right after their own first child would
-   make "first" something they declared. With no height, "first" is a fact anyone can check.
+So an indexer adds parents by reading from block 6,500,000 to tip. It never re-reads Doginals
+history from 4,600,000.
 
-### 5.1 First use, checked
+### 5.1 Why this height takes nothing away
 
 thedoginalsexplorer.com's indexer re-read the completing script of **every Doginal from block
-4,600,000** (ord-dogecoin's first inscription height) to 6,501,495. It proved each named parent
+4,600,000** (ord-dogecoin's first inscription height) to 6,501,495, proving each named parent
 against the node, and it has indexed live since. Its public API, `GET /v1/provenance?tab=children`,
 reports `backfill.done: true` and **exactly one child in all of history**: `be2ad828…i0`, at block
 6,502,665. The same scan found 540 inscriptions using ord metadata and 5 using a metaprotocol, so
-trailing fields were in use; tag 3 with a spend was not.
+trailing fields were in use. Tag 3 with a spend was not.
 
-So an indexer MAY start parent indexing at block **6,502,665** and get the same links as one that
-read all of history. This is a statement of fact about the chain, not a rule. It is checked by one
-independent indexer, and you can reproduce it with any indexer that implements §1 and §2. If a
-history pass ever finds an earlier child, that child is valid, and this height moves back.
+Blocks below 6,500,000 cannot change, so the activation height and "no height" give the same links
+forever. The height only removes the need to read history, and every indexer that applies it agrees
+with every other one by construction. You can check the claim with any indexer that implements §1
+and §2 over the old range.
 
-### 5.2 Indexers adding this later
+### 5.2 Why 6,500,000
 
-- **Going forward:** read the fields from the next block. That is all.
-- **History:** no full replay is needed, and never from block 0. For each inscription, read only the
-  completing script's fields, and check the reveal's inputs for the named parents. Or rely on §5.1
-  and start at 6,502,665.
+- **Lightweight and deterministic.** It is one constant that indexers do not configure, so they
+  cannot disagree.
+- **Not tied to anyone's transaction.** It is a round number below the first child, not the block
+  of the authors' own inscription. "First" stays a fact found by the scan, not something this spec
+  declares.
+- **Nothing else changes.** Numbering is untouched (§1.2): ord-dogecoin and wonky-dogeord parse these
+  fields and ignore them. The proof itself is the same at every height. The height only says where
+  indexers start looking.
 
 ## 6. Indexer support
 
@@ -225,7 +224,7 @@ history pass ever finds an earlier child, that child is valid, and this height m
 | --- | --- | --- |
 | ord-dogecoin, wonky-dogeord (and sites built on them) | unchanged | not read (`Tag::Parent` is declared but unused). Adding it means taking tag 3 from the same field map that already gives tag 11, then applying §2 |
 | thedoginalsexplorer.com | unchanged | yes, with a full history pass (§5.1) |
-| dogex | unchanged | yes, one- and multi-transaction Doginals, in both its numbering modes (multi-transaction under legacy numbering from dogex `2664de9`) |
+| dogex | unchanged | yes, from 6,500,000 (dogex `104806e`), one- and multi-transaction Doginals, in both its numbering modes |
 
 ## 7. Out of scope
 
