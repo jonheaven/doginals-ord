@@ -170,6 +170,57 @@ Smallest case: a ~257-byte commit needs at least **0.01257 Ð**. A reveal of B b
 0.001 Ð parent needs `ceil(B × 0.01 Ð/kB) + 0.02 Ð`. The mainnet example's first attempt missed the
 commit's +0.01 Ð, and every Core node refused it.
 
+### 3.4 Many children
+
+The proof has no cap on children: a parent can have as many as its holder makes. Making a lot of
+them is slower on Dogecoin than on Bitcoin, for three reasons.
+
+- **One child per reveal.** On Bitcoin, ord puts many children in one reveal (`i0`, `i1`, …).
+  ord-dogecoin numbers one inscription per transaction, so each child needs its own reveal (§7).
+- **The reveals form a chain.** Each child's reveal spends the parent and hands it back in a new
+  output, and the next child's reveal spends that output. Children are made one after another,
+  never side by side.
+- **Core holds at most 25 linked unconfirmed transactions** (`-limitancestorcount` and
+  `-limitdescendantcount`, default 25 each; 101 kB of them). A reveal whose commit is still
+  unconfirmed counts two (its commit and itself), so a chain of fresh commit/reveal pairs stops at
+  about 12 children per block. With every commit confirmed first, the chain takes 25 reveals per
+  block. At one block a minute that is about 1,500 children an hour at best, and 10,000 children
+  take about 7 hours.
+
+Wallets and tools that make many children:
+
+- SHOULD make all the commits first, ideally in one transaction with one P2SH output (and one fee
+  coin) per child, and wait for it to confirm. A standard transaction can be up to 100 kB, which
+  is room for over a thousand children's outputs.
+- SHOULD then keep at most 25 reveals unconfirmed at a time, and add the next ones as blocks
+  confirm the earlier ones.
+- For a multi-transaction child, MAY make every piece before the last at any time and in parallel
+  with other children. Only the last piece spends the parent (§3.1), so only last pieces join the
+  chain.
+- MUST check every transaction against §3.3 before the first broadcast. A refused reveal stops
+  every reveal after it, because they spend the parent output it was meant to create.
+- SHOULD broadcast through their own node and check that peers took each reveal. Classic Doginals
+  are malleable (§4): if a relayer changes a reveal's scriptSig, its txid changes, and the reveals
+  already built on top of it spend an output that no longer exists. Rebuild from that point. The
+  children already made are not affected.
+- MAY use 0.01 Ð instead of 0.001 Ð for the child's postage, and keep the parent coin at 0.01 Ð or
+  more. Outputs of 0.01 Ð owe no add-on under §3.3, which saves 0.03 Ð per child (+0.01 Ð on the
+  commit, +0.02 Ð on the reveal) and leaves 0.009 Ð more in each child's coin. The first reveal can
+  top the parent coin up: an output may be larger than the parent's input, and the parent stays at
+  offset 0 as long as the outputs before it match the inputs before it.
+
+The parent's holder signs every reveal. A buyer cannot make a child of someone else's parent
+without that holder's signature, which is the point of the proof. A public mint therefore either
+has the creator make the children first and then sell them, or keeps the parent's key online for
+the mint. An online parent key is a risk: **whoever holds the parent can add children for ever**,
+and a stolen parent lets the thief add children that look just as real. When a collection is
+finished, its creator MAY close it by sending the parent to an OP_RETURN output (burned). Nobody
+can spend it after that, so nobody can add a child.
+
+A gallery (tag 17) needs no spend, so galleries can be made in parallel. A one-transaction gallery
+holds about 35 ids, because of the 1,650-byte scriptSig limit (§3.2). Brotli compression and
+multi-transaction bodies hold more. A gallery is a curator's list, not a proof.
+
 ## 4. Security
 
 - **A parent cannot be faked.** A proof needs the parent's coin spent in the reveal, and spending it
